@@ -1,20 +1,87 @@
-<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8" /><title>Birthday Action Game</title><style>
-html,body{margin:0;padding:0;background:#222;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;}
-#game-container{position:relative;width:100vw;height:100vh;background:linear-gradient(#87ceeb 0%,#87ceeb 60%,#228B22 60%,#228B22 100%);overflow:hidden;}
-canvas{display:block;background:transparent;}
-#controls{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);display:flex;gap:10px;z-index:10;}
-.btn{width:60px;height:60px;border-radius:50%;border:none;background:rgba(0,0,0,0.5);color:#fff;font-size:24px;display:flex;align-items:center;justify-content:center;cursor:pointer;touch-action:manipulation;}
-.btn:active{background:rgba(255,255,255,0.3);}
-#restart-btn{position:absolute;right:10px;bottom:80px;display:none;}
-</style></head><body>
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8" />
+<title>Birthday Action Game</title>
+<style>
+html,body{
+  margin:0;
+  padding:0;
+  background:#222;
+  overflow:hidden;
+  touch-action:none;
+  -webkit-user-select:none;
+  user-select:none;
+}
+
+#game-container{
+  position:relative;
+  width:100vw;
+  height:100vh;
+  background:linear-gradient(#87ceeb 0%, #87ceeb 60%, #228B22 60%, #228B22 100%);
+  overflow:hidden;
+}
+
+canvas{
+  display:block;
+  background:transparent;
+}
+
+/* ▼ ボタン間隔を広げる */
+#controls{
+  position:absolute;
+  bottom:10px;
+  left:50%;
+  transform:translateX(-50%);
+  display:flex;
+  gap:40px; /* ← 10px → 40px */
+  z-index:10;
+}
+
+/* ▼ ボタンを大きくする */
+.btn{
+  width:100px;      /* ← 60px → 100px */
+  height:100px;     /* ← 60px → 100px */
+  border-radius:50%;
+  border:none;
+  background:rgba(0,0,0,0.5);
+  color:#fff;
+  font-size:40px;   /* ← 24px → 40px */
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  cursor:pointer;
+  touch-action:manipulation;
+}
+
+.btn:active{
+  background:rgba(255,255,255,0.3);
+}
+
+/* ▼ リスタートボタンも大きくして位置調整 */
+#restart-btn{
+  position:absolute;
+  right:10px;
+  bottom:120px; /* ← 80px → 120px */
+  width:90px;
+  height:90px;
+  font-size:36px;
+  display:none;
+}
+</style>
+</head>
+
+<body>
 <div id="game-container">
-<canvas id="game"></canvas>
-<div id="controls">
-<button class="btn" id="left-btn">←</button>
-<button class="btn" id="jump-btn">⤒</button>
-<button class="btn" id="right-btn">→</button>
-</div>
-<button class="btn" id="restart-btn">↻</button>
+  <canvas id="game"></canvas>
+
+  <div id="controls">
+    <button class="btn" id="left-btn">←</button>
+    <button class="btn" id="jump-btn">⤒</button>
+    <button class="btn" id="right-btn">→</button>
+  </div>
+
+  <button class="btn" id="restart-btn">↻</button>
 </div>
 
 <script>
@@ -431,4 +498,6 @@ requestAnimationFrame(loop);
 loop();
 })();
 </script>
-</body></html>
+
+</body>
+</html>
