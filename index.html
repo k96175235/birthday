@@ -1,0 +1,434 @@
+<!DOCTYPE html><html lang="ja"><head><meta charset="UTF-8" /><title>Birthday Action Game</title><style>
+html,body{margin:0;padding:0;background:#222;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;}
+#game-container{position:relative;width:100vw;height:100vh;background:linear-gradient(#87ceeb 0%,#87ceeb 60%,#228B22 60%,#228B22 100%);overflow:hidden;}
+canvas{display:block;background:transparent;}
+#controls{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);display:flex;gap:10px;z-index:10;}
+.btn{width:60px;height:60px;border-radius:50%;border:none;background:rgba(0,0,0,0.5);color:#fff;font-size:24px;display:flex;align-items:center;justify-content:center;cursor:pointer;touch-action:manipulation;}
+.btn:active{background:rgba(255,255,255,0.3);}
+#restart-btn{position:absolute;right:10px;bottom:80px;display:none;}
+</style></head><body>
+<div id="game-container">
+<canvas id="game"></canvas>
+<div id="controls">
+<button class="btn" id="left-btn">←</button>
+<button class="btn" id="jump-btn">⤒</button>
+<button class="btn" id="right-btn">→</button>
+</div>
+<button class="btn" id="restart-btn">↻</button>
+</div>
+
+<script>
+(function(){
+const canvas=document.getElementById("game");
+const ctx=canvas.getContext("2d");
+function resize(){canvas.width=innerWidth;canvas.height=innerHeight;}
+addEventListener("resize",resize);resize();
+
+const GRAVITY=0.6,FRICTION=0.8,MOVE_SPEED=0.6,JUMP_POWER=-20,MAX_FALL_SPEED=20;
+
+let cameraX=0;
+
+const player={x:100,y:0,vx:0,vy:0,width:40,height:60,onGround:false,alive:true,reachedGoal:false};
+
+const platforms=[],enemies=[],flyingEnemies=[],fireworks=[];
+let goal={x:2000,y:0,width:40,height:80};
+
+function createStage(){
+for(let i=0;i<40;i++)
+    platforms.push({x:i*100,y:canvas.height-80,width:100,height:80,type:"ground"});
+
+platforms.push({x:400,y:canvas.height-220,width:120,height:20,type:"platform"});
+platforms.push({x:700,y:canvas.height-260,width:120,height:20,type:"platform"});
+platforms.push({x:1050,y:canvas.height-240,width:120,height:20,type:"platform"});
+
+platforms.push({x:750,y:canvas.height-80,width:40,height:40,type:"spike"});
+platforms.push({x:1300,y:canvas.height-80,width:40,height:40,type:"spike"});
+platforms.push({x:1600,y:canvas.height-80,width:40,height:40,type:"spike"});
+
+enemies.push({x:600,y:canvas.height-120,width:40,height:20,vx:2,rangeLeft:500,rangeRight:900});
+enemies.push({x:1400,y:canvas.height-120,width:40,height:20,vx:-2,rangeLeft:1300,rangeRight:1700});
+
+flyingEnemies.push({x:500,y:canvas.height-300,width:40,height:40,vx:2,rangeLeft:450,rangeRight:750,dead:false});
+flyingEnemies.push({x:1100,y:canvas.height-350,width:40,height:40,vx:-2,rangeLeft:1000,rangeRight:1300,dead:false});
+flyingEnemies.push({x:1700,y:canvas.height-320,width:40,height:40,vx:2,rangeLeft:1600,rangeRight:1900,dead:false});
+
+goal.x=2200;
+goal.y=canvas.height-160;
+}
+createStage();
+
+const keys={left:false,right:false,jump:false};
+addEventListener("keydown",e=>{
+if(e.code==="ArrowLeft"||e.code==="KeyA")keys.left=true;
+if(e.code==="ArrowRight"||e.code==="KeyD")keys.right=true;
+if(e.code==="Space"||e.code==="ArrowUp"||e.code==="KeyW")keys.jump=true;
+if(e.code==="KeyR")resetGame();
+});
+addEventListener("keyup",e=>{
+if(e.code==="ArrowLeft"||e.code==="KeyA")keys.left=false;
+if(e.code==="ArrowRight"||e.code==="KeyD")keys.right=false;
+if(e.code==="Space"||e.code==="ArrowUp"||e.code==="KeyW")keys.jump=false;
+});
+
+function bindButton(id,key){
+const btn=document.getElementById(id);
+const start=e=>{e.preventDefault();keys[key]=true;};
+const end=e=>{e.preventDefault();keys[key]=false;};
+btn.addEventListener("mousedown",start);
+btn.addEventListener("touchstart",start,{passive:false});
+addEventListener("mouseup",end);
+addEventListener("touchend",end);
+addEventListener("touchcancel",end);
+}
+bindButton("left-btn","left");
+bindButton("right-btn","right");
+bindButton("jump-btn","jump");
+
+const restartBtn=document.getElementById("restart-btn");
+restartBtn.addEventListener("mousedown",()=>resetGame());
+restartBtn.addEventListener("touchstart",e=>{e.preventDefault();resetGame();},{passive:false});
+
+function isColliding(a,b){
+return a.x<b.x+b.width&&a.x+a.width>b.x&&a.y<b.y+b.height&&a.y+a.height>b.y;
+}
+
+function spawnFirework(x,y,count=40){
+const particles=[];
+for(let i=0;i<count;i++){
+const angle=Math.random()*Math.PI*2;
+const speed=Math.random()*4+2;
+particles.push({x,y,vx:Math.cos(angle)*speed,vy:Math.sin(angle)*speed,life:60,color:`hsl(${Math.random()*360},80%,60%)`});
+}
+fireworks.push(particles);
+}
+
+function updateFireworks(){
+for(const fw of fireworks){
+for(const p of fw){
+p.x+=p.vx;p.y+=p.vy;p.vy+=0.05;p.life--;
+}}
+for(let i=fireworks.length-1;i>=0;i--){
+if(fireworks[i].every(p=>p.life<=0))fireworks.splice(i,1);
+}
+}
+
+function updatePlayer(){
+if(!player.alive||player.reachedGoal)return;
+
+if(keys.left)player.vx-=MOVE_SPEED;
+if(keys.right)player.vx+=MOVE_SPEED;
+player.vx*=FRICTION;
+
+if(keys.jump&&player.onGround){
+    player.vy=JUMP_POWER;
+    player.onGround=false;
+}
+
+player.vy+=GRAVITY;
+if(player.vy>MAX_FALL_SPEED)player.vy=MAX_FALL_SPEED;
+
+player.x+=player.vx;
+player.y+=player.vy;
+
+if(player.y>canvas.height+200)player.alive=false;
+
+player.onGround=false;
+for(const p of platforms){
+if(isColliding(player,p)){
+if(player.vy>0&&player.y+player.height-player.vy<=p.y){
+player.y=p.y-player.height;
+player.vy=0;
+player.onGround=true;
+if(p.type==="spike")player.alive=false;
+}else{
+if(player.x+player.width/2<p.x+p.width/2)player.x=p.x-player.width;
+else player.x=p.x+p.width;
+player.vx=0;
+}
+}
+}
+
+for(const e of enemies){
+if(!e.dead&&isColliding(player,e)){
+if(player.vy>0&&player.y+player.height-player.vy<=e.y){
+e.dead=true;
+player.vy=JUMP_POWER*0.7;
+}else player.alive=false;
+}
+}
+
+for(const fe of flyingEnemies){
+if(fe.dead)continue;
+
+if(isColliding(player,fe)){
+    if(player.vy>0 && player.y+player.height-player.vy <= fe.y){
+        fe.dead = true;
+        player.vy = JUMP_POWER * 0.5;
+    }else{
+        player.alive = false;
+    }
+}
+}
+
+if(isColliding(player,goal)){
+if(!player.reachedGoal){
+    // ★ 軽めに祝う：花火を少し増やす
+    for(let i=0;i<10;i++){
+        spawnFirework(goal.x+20, goal.y-80, 50);
+    }
+}
+player.reachedGoal=true;
+}
+
+cameraX=player.x-canvas.width/3;
+if(cameraX<0)cameraX=0;
+}
+
+function updateEnemies(){
+for(const e of enemies){
+if(e.dead)continue;
+e.x+=e.vx;
+if(e.x<e.rangeLeft||e.x+e.width>e.rangeRight)e.vx*=-1;
+}
+
+for(const fe of flyingEnemies){
+if(fe.dead)continue;
+fe.x+=fe.vx;
+if(fe.x<fe.rangeLeft||fe.x+fe.width>fe.rangeRight)fe.vx*=-1;
+}
+}
+
+function drawBackground(){
+ctx.fillStyle="#87ceeb";ctx.fillRect(0,0,canvas.width,canvas.height*0.6);
+ctx.fillStyle="#228B22";ctx.fillRect(0,canvas.height*0.6,canvas.width,canvas.height*0.4);
+ctx.fillStyle="#6B8E23";
+const offset=-cameraX*0.3;
+for(let i=-1;i<6;i++){
+const baseX=i*300+offset;
+ctx.beginPath();
+ctx.moveTo(baseX,canvas.height*0.6);
+ctx.lineTo(baseX+150,canvas.height*0.3);
+ctx.lineTo(baseX+300,canvas.height*0.6);
+ctx.closePath();
+ctx.fill();
+}
+}
+
+function drawRabbit(x,y,w,h){
+ctx.save();
+ctx.translate(x+w/2,y+h/2);
+
+ctx.fillStyle="#fff";
+ctx.beginPath();
+ctx.ellipse(0,h*0.15,w*0.45,h*0.45,0,0,Math.PI*2);
+ctx.fill();
+
+ctx.beginPath();
+ctx.ellipse(0,-h*0.25,w*0.35,h*0.30,0,0,Math.PI*2);
+ctx.fill();
+
+ctx.beginPath();
+ctx.ellipse(-w*0.15,-h*0.55,w*0.12,h*0.35,0,0,Math.PI*2);
+ctx.fill();
+ctx.beginPath();
+ctx.ellipse(w*0.15,-h*0.55,w*0.12,h*0.35,0,0,Math.PI*2);
+ctx.fill();
+
+ctx.fillStyle="#000";
+ctx.beginPath();
+ctx.arc(-w*0.12,-h*0.30,4,0,Math.PI*2);
+ctx.fill();
+ctx.beginPath();
+ctx.arc(w*0.12,-h*0.30,4,0,Math.PI*2);
+ctx.fill();
+
+ctx.fillStyle="#ffb6c1";
+ctx.beginPath();
+ctx.arc(0,-h*0.22,4,0,Math.PI*2);
+ctx.fill();
+
+ctx.strokeStyle="#000";
+ctx.lineWidth=2;
+ctx.beginPath();
+ctx.moveTo(0,-h*0.20);
+ctx.lineTo(0,-h*0.16);
+ctx.moveTo(0,-h*0.16);
+ctx.lineTo(-6,-h*0.12);
+ctx.moveTo(0,-h*0.16);
+ctx.lineTo(6,-h*0.12);
+ctx.stroke();
+
+ctx.fillStyle="#eee";
+ctx.beginPath();
+ctx.arc(w*0.40,h*0.10,8,0,Math.PI*2);
+ctx.fill();
+
+ctx.restore();
+}
+
+function drawGlassesEnemy(e){
+ctx.fillStyle="#000";
+ctx.fillRect(e.x,e.y,e.width,e.height);
+ctx.strokeStyle="#fff";
+ctx.lineWidth=3;
+ctx.strokeRect(e.x+2,e.y+2,12,12);
+ctx.strokeRect(e.x+e.width-14,e.y+2,12,12);
+ctx.beginPath();
+ctx.moveTo(e.x+14,e.y+8);
+ctx.lineTo(e.x+e.width-14,e.y+8);
+ctx.stroke();
+}
+
+function drawFlyingEnemy(e){
+if(e.dead)return;
+
+const cx = e.x + e.width/2;
+const cy = e.y + e.height/2;
+
+ctx.fillStyle="#4CAF50";
+ctx.beginPath();
+ctx.ellipse(cx, cy, e.width/2, e.height/2, 0, 0, Math.PI*2);
+ctx.fill();
+
+ctx.strokeStyle="#2E7D32";
+ctx.lineWidth=3;
+ctx.beginPath();
+ctx.arc(cx, cy, e.width/3, 0, Math.PI*2);
+ctx.stroke();
+
+ctx.fillStyle="#A5D6A7";
+ctx.beginPath();
+ctx.ellipse(cx - 30, cy, 20, 10, 0, 0, Math.PI*2);
+ctx.fill();
+
+ctx.beginPath();
+ctx.ellipse(cx + 30, cy, 20, 10, 0, 0, Math.PI*2);
+ctx.fill();
+}
+
+// ★ 旗のゴール
+function drawFlagGoal(){
+    const poleHeight = 120;
+    const poleWidth = 8;
+
+    ctx.fillStyle = "#8B4513";
+    ctx.fillRect(goal.x, goal.y - poleHeight, poleWidth, poleHeight);
+
+    ctx.fillStyle = "#FF4444";
+    ctx.beginPath();
+    ctx.moveTo(goal.x + poleWidth, goal.y - poleHeight);
+    ctx.lineTo(goal.x + poleWidth + 40, goal.y - poleHeight + 20);
+    ctx.lineTo(goal.x + poleWidth, goal.y - poleHeight + 40);
+    ctx.closePath();
+    ctx.fill();
+}
+
+function draw(){
+ctx.clearRect(0,0,canvas.width,canvas.height);
+drawBackground();
+ctx.save();
+ctx.translate(-cameraX,0);
+
+for(const p of platforms){
+if(p.type==="ground")ctx.fillStyle="#8B4513";
+else if(p.type==="platform")ctx.fillStyle="#CD853F";
+else if(p.type==="spike")ctx.fillStyle="#CCC";
+else ctx.fillStyle="#555";
+
+if(p.type==="spike"){
+ctx.beginPath();
+ctx.moveTo(p.x,p.y+p.height);
+ctx.lineTo(p.x+p.width/2,p.y);
+ctx.lineTo(p.x+p.width,p.y+p.height);
+ctx.closePath();
+ctx.fill();
+}else ctx.fillRect(p.x,p.y,p.width,p.height);
+}
+
+for(const e of enemies){
+if(e.dead)continue;
+drawGlassesEnemy(e);
+}
+
+for(const fe of flyingEnemies){
+drawFlyingEnemy(fe);
+}
+
+drawFlagGoal();
+
+if(player.alive)drawRabbit(player.x,player.y,player.width,player.height);
+else{
+ctx.fillStyle="#888";
+drawRabbit(player.x,player.y,player.width,player.height);
+}
+
+for(const fw of fireworks){
+for(const p of fw){
+if(p.life>0){
+ctx.fillStyle=p.color;
+ctx.fillRect(p.x,p.y,3,3);
+}
+}
+}
+
+ctx.restore();
+
+ctx.fillStyle="#000";
+ctx.font="20px sans-serif";
+
+if(!player.alive){
+restartBtn.style.display="block";
+ctx.fillStyle="rgba(0,0,0,0.5)";
+ctx.fillRect(0,0,canvas.width,canvas.height);
+ctx.fillStyle="#FFF";
+ctx.font="40px sans-serif";
+ctx.fillText("GAME OVER",canvas.width/2-110,canvas.height/2);
+ctx.font="20px sans-serif";
+ctx.fillText("↻ボタンでリスタート",canvas.width/2-80,canvas.height/2+40);
+}
+
+if (player.reachedGoal) {
+  restartBtn.style.display = "block";
+
+  // 背景の半透明黒
+  ctx.fillStyle = "rgba(0,0,0,0.4)";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // 文字設定
+  ctx.fillStyle = "#FFF";
+  ctx.font = "48px sans-serif";
+
+  // メッセージ（行ごとに描画）
+  ctx.fillText("めぐ 30歳の誕生日おめでとう！", canvas.width / 2 - 250, canvas.height / 2 - 20);
+  ctx.fillText("これからも仲良くしてください。", canvas.width / 2 - 250, canvas.height / 2 + 40);
+}
+}
+
+function resetGame(){
+player.x=100;
+player.y=0;
+player.vx=0;
+player.vy=0;
+player.onGround=false;
+player.alive=true;
+player.reachedGoal=false;
+cameraX=0;
+enemies.length=0;
+platforms.length=0;
+flyingEnemies.length=0;
+fireworks.length=0;
+restartBtn.style.display="none";
+createStage();
+}
+
+function loop(){
+updatePlayer();
+updateEnemies();
+updateFireworks();
+draw();
+requestAnimationFrame(loop);
+}
+loop();
+})();
+</script>
+</body></html>
